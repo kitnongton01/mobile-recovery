@@ -1,3 +1,6 @@
+import {lessonStream} from './assets/lesson-stream.js'
+let relay
+const roomId=new URLSearchParams(location.search).get('id')
 import {appAudience, openAppShare, showAppStream, closeAppStream, appShareIsOpen, positionAppStream} from './app-share.js'
 import {notebook} from './notebook.js'
 let book
@@ -14,6 +17,7 @@ function paint(image){
     ctx.drawImage(image,(board.width-w*k)/2,(board.height-h*k)/2,w*k,h*k)
   }
   if(texture)texture.needsUpdate=true
+  if(window.nuHosting)relay?.dirty()
 }
 export function attachBoard(Texture){
   texture=new Texture(board);texture.colorSpace='srgb';texture.generateMipmaps=false;texture.minFilter=1006
@@ -106,6 +110,18 @@ function ui(){
   $('listen').textContent=speaker.paused?'ฟังเสียง':'ปิดเสียง'
   $('retry').hidden=appAudience||!viewer||!!peer
   dialog.querySelector('.tools').hidden=!!viewer
+  if(relay){
+    $('end').hidden=!window.nuHosting
+    $('retry').hidden=true
+    $('invite').hidden=!window.nuHosting
+    $('invite').disabled=false
+    $('invite').textContent='คัดลอกลิงก์'
+    if(viewer){
+      voice.hidden=$('listen').hidden=false
+      voice.textContent=$('listen').textContent=relay.audible?'ปิดเสียง':'ฟังเสียง'
+      $('listen').classList.toggle('live',relay.playing&&!relay.audible)
+    }
+  }
 }
 let inkSequence=0,received=0
 function sendInk(to){
@@ -129,6 +145,7 @@ function publish(c,kind){
 function stop(kind,silent=false){
   const stream=sources[kind]
   if(!stream)return
+  if(kind==='mic')relay?.stopMic()
   delete sources[kind]
   stream.getTracks().forEach(t=>t.stop())
   for(const c of listeners.values()){
@@ -182,7 +199,7 @@ function join(p){
   setTimeout(()=>{if(c===remote&&!c.open)end('เข้าห้องไม่ได้ ตรวจลิงก์หรือลองเปลี่ยนเครือข่าย')},18000)
 }
 function start(){
-  if(peer)return
+  if(peer||relay)return
   if(!window.Peer||!window.RTCPeerConnection)return say('อุปกรณ์นี้ไม่รองรับการเชื่อมต่อสด')
   secret=target?.[2]||crypto.randomUUID()
   const p=peer=new Peer(crypto.randomUUID(),{secure:true})
@@ -240,21 +257,25 @@ async function capture(kind){
   try{
     start()
     const p=peer
-    if(!p)return
-    const s=await (mic?navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true},video:false}):navigator.mediaDevices.getDisplayMedia({video:{frameRate:20},audio:false}))
+    if(!p&&!relay)return
+    const s=await (mic?navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:false,channelCount:1},video:false}):navigator.mediaDevices.getDisplayMedia({video:{frameRate:20},audio:false}))
     if(p!==peer){s.getTracks().forEach(t=>t.stop());return}
+    if(mic&&relay){
+      try{await relay.mic(s)}catch(err){s.getTracks().forEach(t=>t.stop());throw err}
+    }
     sources[kind]=s
     s.getTracks()[0].onended=()=>{if(sources[kind]===s)stop(kind)}
     if(!mic)showVideo(s)
     for(const c of listeners.values())publish(c,kind)
     ui();say(mic?'เปิดไมค์แล้ว · ผู้มีลิงก์ห้องจะได้ยินเสียง':'เริ่มแชร์หน้าจอแล้ว · ผู้มีลิงก์ห้องจะเห็นภาพ')
-  }catch{say(mic?'เปิดไมค์ไม่ได้ ตรวจสิทธิ์ไมโครโฟน':'ยกเลิกหรือไม่ได้รับสิทธิ์แชร์หน้าจอ')}
+  }catch(err){say(mic?({NotAllowedError:'กรุณาอนุญาตไมโครโฟนในการตั้งค่าเว็บไซต์',NotFoundError:'ไม่พบไมโครโฟน',NotReadableError:'ไมโครโฟนถูกใช้งานอยู่ ลองปิดแอปอื่น'}[err.name]||'เปิดไมค์ไม่ได้ ลองใช้เบราว์เซอร์รุ่นล่าสุด'):'ยกเลิกหรือไม่ได้รับสิทธิ์แชร์หน้าจอ')}
   finally{
     btn.disabled=false
     if(!mic)boardShare.disabled=false
   }
 }
 async function invite(){
+  if(relay)link=location.origin+'/?room&id='+roomId
   if(!link)return start()
   try{await navigator.clipboard.writeText(link);say('คัดลอกลิงก์แล้ว · ส่งเฉพาะผู้เรียนที่ไว้ใจ')}
   catch{prompt('ลิงก์ผู้ชม',link)}
@@ -282,7 +303,7 @@ function sit(){
 }
 function openBoard(){
   if(dialog.open)dialog.close()
-  else {dialog.showModal();if(video)video.play().catch(()=>{});if(!viewer)say(link?'ทุกคนในห้องเห็นรูปและลายเส้นที่แชร์':'กดสร้างลิงก์ในหน้าห้องเพื่อเชิญผู้เรียน')}
+  else {dialog.showModal();if(video)video.play().catch(()=>{});if(!viewer)say(relay?.ready?'กำลังส่งกระดานให้ผู้เรียน':link?'ทุกคนในห้องเห็นรูปและลายเส้นที่แชร์':'กดสร้างลิงก์ในหน้าห้องเพื่อเชิญผู้เรียน')}
 }
 function interact(){
   if(appShareIsOpen())return
@@ -316,7 +337,7 @@ function setup(){
   $('mic').onclick=()=>capture('mic');$('send').onclick=()=>capture('screen')
   $('invite').onclick=invite;$('retry').onclick=start
   $('end').onclick=()=>window.nuHosting?window.nuExit():end('จบห้องแล้ว · ปิดไมค์และหยุดแชร์')
-  $('listen').onclick=()=>{if(speaker.paused)listen();else{speaker.pause();ui()}}
+  $('listen').onclick=()=>{if(relay)return relay.toggle();if(speaker.paused)listen();else{speaker.pause();ui()}}
   for(const k of ['mic','send','invite'])$(k).hidden=!!viewer
   book=notebook({dialog,board,ink,redraw,queueInk,say,viewer,background:(canvas,bytes)=>{
     if(canvas)stop('screen',true)
@@ -342,7 +363,16 @@ function setup(){
   document.querySelector('.travel')?.addEventListener('click',e=>{
     e.stopPropagation();end();sessionStorage.setItem('leftLesson','1');location.href='/?hall'
   },true)
-  window.addEventListener('pagehide',()=>{closeAppStream();end()})
+  window.addEventListener('pagehide',()=>{closeAppStream();relay?.close();end()})
+  if(roomId&&!appAudience&&(window.nuHosting||target?.[1]==='relay')){
+    relay=lessonStream({host:window.nuHosting,room:roomId,board,paint,say,ui,screen:()=>!!sources.screen})
+    ui()
+    relay.start().catch(()=>say('เริ่มห้องเรียนไม่ได้ กรุณาโหลดหน้าใหม่'))
+    if(viewer)document.addEventListener('pointerdown',e=>{
+      if(!e.target.closest('.listen,.voice'))relay.listen()
+    },{once:true})
+    return
+  }
   if((viewer||window.nuHosting)&&!window.nuWaiting&&!appAudience)start()
 }
 if(!new URLSearchParams(location.search).has('room')&&sessionStorage.getItem('leftLesson')){

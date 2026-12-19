@@ -52,3 +52,45 @@ main .travel,main .hall-link,main .perf,main .compare{display:none!important}
 #campus .avatar i{background-size:515% auto;background-position:24.5% 41%}
 #campus .avatar:last-child i{background-position:49% 49%}
 @media(max-width:650px){#campus .avatar i{aspect-ratio:.76}}
+.player-tags{position:fixed;inset:0;pointer-events:none;z-index:4;overflow:hidden}
+.player-tags span,.player-tags button{position:absolute;left:0;top:0;width:max-content;height:auto;transition:none;transform:translate(-50%,-100%);background:#18365ee8;color:white;border:1px solid #ffffffa8;padding:3px 9px;border-radius:12px;font:600 12px system-ui;white-space:nowrap;box-shadow:0 2px 7px #19375b44}
+.player-tags button{pointer-events:auto;cursor:pointer}
+
+#campus dialog.room-browser{width:min(92vw,850px)}
+#campus dialog.inbox{width:min(93vw,540px)}
+#campus :is(.room-browser,.inbox){background:linear-gradient(#edf5ff,#fff 155px);border:1px solid white}
+#campus :is(.room-browser,.inbox) .heading{margin-bottom:16px}
+#campus :is(.room-browser,.inbox) .heading button{border-radius:50%}
+.room-tools,.online,.contacts,.letter,.room-card{display:flex;align-items:center;gap:14px}
+.room-tools,.online{justify-content:space-between;margin-bottom:16px}
+#campus #query{margin:0;min-width:0;background:white}
+#campus .room-tools button{white-space:nowrap;min-height:52px}
+#results{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;max-height:53dvh}
+#results .empty{grid-column:1/-1}
+.tone0{--ink:#166860;--paper:#d5f5e9}
+.tone1{--ink:#99502f;--paper:#ffe6d3}
+.tone2{--ink:#335cca;--paper:#dfebff}
+.tone3{--ink:#7149a9;--paper:#eee5ff}
+.room-card,.letter{padding:14px;border:1px solid #dfe7f3;border-radius:20px;background:#fff;overflow-wrap:anywhere}
+#campus svg.room-art{width:32%;height:auto;stroke:none;background:var(--paper);color:var(--ink);border-radius:15px;align-self:stretch}
+.room-card>div,.letter>div{flex:1;min-width:0}
+#campus .room-card small{color:var(--ink);letter-spacing:1px;font-size:11px}
+.room-card strong,.room-card span{display:block}
+.room-card strong{font-size:18px}
+.room-card span,.letter div div{color:#586b89;font-size:14px}
+#campus .room-card button{margin:10px 0 0 auto;font-size:14px;padding:7px 14px;border-radius:13px}
+#campus .room-card button svg{order:2;width:17px}
+.contacts{overflow-x:auto;padding:3px 0 15px;border-bottom:1px solid #dbe6f4;color:#60728f;font-size:14px}
+#campus .contact{flex-direction:column;gap:6px;padding:0;width:82px;flex:none;background:none;border:none;font-size:13px}
+.contact span{width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.portrait{width:48px;height:48px;display:grid;place-items:center;border-radius:50%;background:var(--paper);color:var(--ink);font:750 21px system-ui;position:relative;flex:none}
+.contact .portrait{height:55px;width:55px}
+.contact .portrait:after{content:'';position:absolute;bottom:0;right:0;border:3px solid white;border-radius:50%;background:#10af82;width:11px;height:11px}
+.feed{padding-top:14px;max-height:39dvh}
+.letter{margin-bottom:10px;align-items:flex-start}
+.letter time{float:right;font-size:12px;color:#60728f}
+#campus .letter small,#campus .role-note{letter-spacing:0}
+#campus .reply{padding:7px 12px;background:#eff5ff;color:#2151ad;border:0;align-self:center}
+#nu-invite{background:linear-gradient(140deg,#edf5ff,white 70%)}
+#campus #nu-invite h2{margin-top:10px;overflow-wrap:anywhere}
+@media(max-width:720px){#results{grid-template-columns:1fr}.room-tools{gap:7px}#campus .room-tools button{padding:6px 10px;font-size:13px}#campus #query{font-size:14px}.letter{padding:10px;gap:9px}}
