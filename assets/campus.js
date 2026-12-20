@@ -33,9 +33,18 @@ function gate(body){
 const fields={display:'ชื่อที่แสดง',name:'ชื่อและนามสกุล',student:'รหัสนิสิต',faculty:'คณะ',department:'สาขาวิชา',year:'ชั้นปี'}
 function login(register=false){
  gate('<small>NU CONNECT · '+(sandbox?'DEMO':'CAMPUS')+'</small><h1>'+(register?'สร้างบัญชี':'เข้าสู่ระบบ')+'</h1><p class="welcome">'+(register?'สร้างโปรไฟล์เพื่อเริ่มเรียนกับเพื่อน':'กลับมาเจอเพื่อนในห้องโถง NU Connect')+'</p><form id="'+(register?'register':'login')+'"><label>ชื่อผู้ใช้<input name="login" autocomplete="username" required pattern="[a-zA-Z0-9._@\\-]{3,80}" placeholder="อย่างน้อย 3 ตัวอักษรภาษาอังกฤษ"></label><label>รหัสผ่าน<input name="password" type="password" autocomplete="'+(register?'new':'current')+'-password" minlength="8" maxlength="128" placeholder="อย่างน้อย 8 ตัวอักษร" required></label><button class="primary wide">'+(register?'สมัครสมาชิก':'เข้าสู่ระบบ')+'</button></form>'+btn(register?'login':'register',register?'กลับไปเข้าสู่ระบบ':'สร้างบัญชีใหม่','','wide')+(sandbox?'<p class="note">โหมดทดลอง · ใช้ข้อมูลสมมติเท่านั้น ไม่มีการเรียกเก็บเงินจริง</p>':''))
+ if(!register)el('.access').insertAdjacentHTML('beforeend',btn('guest','เข้าเล่นแบบ Guest','','wide'))
  const scene=el(".scene")
  scene.classList.add("greeting")
- scene.insertAdjacentHTML('beforeend', '<div class="ledge"></div><picture><source media="(prefers-reduced-motion: reduce)" srcset="/assets/mali-still.webp"><img class="mali-wave" alt="" fetchpriority="high" src="/assets/mali-wave.webp"></picture>')
+ scene.insertAdjacentHTML('beforeend', '<div class="ledge"></div><picture><source media="(prefers-reduced-motion: reduce)" srcset="/assets/mali-still.webp"><img class="mali-wave" alt="" fetchpriority="high" src="/assets/mali-intro.webp"></picture>')
+ const image=scene.querySelector('.mali-wave')
+ if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
+  const loop=new Image()
+  loop.src='/assets/mali-wave.webp'
+  image.decode().then(()=>setTimeout(async()=>{
+   try{await loop.decode(); if(image.isConnected) image.src=loop.src}catch{}
+  },2300)).catch(()=>{image.src=loop.src})
+ }
 }
 function details(edit=false){
  const values=user.profile||{}
@@ -352,6 +361,12 @@ ui.onclick=async e=>{
  if(!a)return
  try{
  if(social(a))return
+ if(a==='guest'){
+  const button=el('[data-act=guest]');if(button.disabled)return
+  button.disabled=true
+  try{if(await api('guest'))location.replace('/?avatar')}finally{button.disabled=false}
+  return
+ }
  if(a==='login'||a==='register')return login(a==='register')
  if(a==='editProfile')return details(true)
  if(a==='wallet')return await wallet()

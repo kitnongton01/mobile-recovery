@@ -8,10 +8,10 @@ function sign(value){return createHmac('sha256',CAMPUS_KEY).update('nu-account:'
 function user(req){
  const token=(req.headers.cookie||'').split('; ').find(v=>v.startsWith(cookie))?.slice(cookie.length)
  if(!token||!CAMPUS_KEY)return null
- const [uid,until,mac]=token.split('.')
+ const [uid,until,mac,kind]=token.split('.')
  if(!/^[a-f0-9]{64}$/.test(mac)||!(Number(until)>Date.now()))return null
- if(!timingSafeEqual(Buffer.from(mac),Buffer.from(sign(uid+'.'+until))))return null
- return {uid}
+ if(!timingSafeEqual(Buffer.from(mac),Buffer.from(sign(uid+'.'+until+(kind==='guest'?'.guest':'')))))return null
+ return {uid,guest:kind==='guest'}
 }
 module.exports={user,async handle(req,res,path){
  const send=(data,status=200)=>res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify(data))
@@ -38,6 +38,15 @@ module.exports={user,async handle(req,res,path){
    }
    if(u&&['demoStudent','demoTutor'].includes(action))return send(await db(u.uid,action))
   }
+  if(action==='guest'&&!u){
+   const id=randomUUID()
+   await db(id,'register',{login:'guest:'+id,salt:'',verifier:'',sandbox:false})
+   await db(id,'profile',{display:'Guest '+id.slice(0,4),name:'Guest',student:'00000',faculty:'คณะวิทยาศาสตร์',department:'เคมี',year:'1'})
+   const value=id+'.'+(Date.now()+86400000)+'.guest'
+   set(value.split('.').slice(0,2).join('.')+'.'+sign(value)+'.guest',86400)
+   return send(true)
+  }
+  if(u?.guest&&!['me','avatar','logout','motion','leave','join','friends','feed','reply','state','send','read','files','download','depart'].includes(action))return send(false,403)
   if(action==='login'||action==='register'){
    const login=String(args.login||'').trim().toLowerCase()
    if(!/^[a-z0-9._@-]{3,80}$/.test(login)||typeof args.password!=='string'||args.password.length<8||args.password.length>128)return send(false,400)
