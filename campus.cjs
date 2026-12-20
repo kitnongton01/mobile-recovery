@@ -24,19 +24,27 @@ module.exports={user,async handle(req,res,path){
   const args=JSON.parse(raw||'{}'),u=user(req)
   const action=path.slice(5)
   const sandbox=process.env.NU_DEMO==='1'
-  if(action==='me')return send({user:u?await db(u.uid,'account'):null,sandbox,fixtures:sandbox&&process.env.NU_LOCAL_FIXTURES==='1'})
+  if(action==='me'){
+   const account=u?await db(u.uid,'account'):null
+   if(account){account.guest=u.guest;account.role=await db(u.uid,'role');account.tutor=account.role==='tutor';delete account.balance}
+   return send({user:account,sandbox,fixtures:sandbox&&process.env.NU_LOCAL_FIXTURES==='1'})
+  }
+  if(action==='setRole'){
+   if(!u||!['student','tutor'].includes(args.role))return send(false,403)
+   return send(await db(u.uid,'setRole',{role:args.role}))
+  }
   if(sandbox&&process.env.NU_LOCAL_FIXTURES==='1'){
    if(action==='preview'&&!u){
     const id=randomUUID()
     await db(id,'register',{login:'preview:'+id,salt:'',verifier:'',sandbox})
     await db(id,'profile',{display:'Sky',name:'Sky Demo',student:'00000000',faculty:'คณะวิทยาศาสตร์',department:'เคมี',year:'2'})
     await db(id,'avatar',{avatar:0})
-    await db(id,'subscribe')
+    await db(id,'setRole',{role:'tutor'})
     const value=id+'.'+(Date.now()+ttl*1000)
     set(value+'.'+sign(value),ttl)
     return send(true)
    }
-   if(u&&['demoStudent','demoTutor'].includes(action))return send(await db(u.uid,action))
+
   }
   if(action==='guest'&&!u){
    const id=randomUUID()
@@ -46,7 +54,7 @@ module.exports={user,async handle(req,res,path){
    set(value.split('.').slice(0,2).join('.')+'.'+sign(value)+'.guest',86400)
    return send(true)
   }
-  if(u?.guest&&!['me','avatar','logout','motion','leave','join','friends','feed','reply','state','send','read','files','download','depart'].includes(action))return send(false,403)
+  if(u?.guest&&!['lesson','lessonSummary','demoWallet','deposit','withdraw','payments','payConfirm','setRole','create','start','lock','note','live','close','upload','me','avatar','logout','motion','leave','join','friends','feed','reply','state','send','read','files','download','depart'].includes(action))return send(false,403)
   if(action==='login'||action==='register'){
    const login=String(args.login||'').trim().toLowerCase()
    if(!/^[a-z0-9._@-]{3,80}$/.test(login)||typeof args.password!=='string'||args.password.length<8||args.password.length>128)return send(false,400)
@@ -70,13 +78,12 @@ module.exports={user,async handle(req,res,path){
    if(fields.some(k=>typeof args[k]!=='string'||!args[k].trim()||args[k].length>80)||!/^\d{5,15}$/.test(args.student)||!/^\d$/.test(args.year)||args.year==='0')return send(false,400)
    return send(await db(u.uid,'profile',Object.fromEntries(fields.map(k=>[k,args[k].trim()]))))
   }
-  if(action==='wallet'||action==='transfer'){
-   if(!sandbox)return send(false,403)
-   if(action==='transfer'&&(!['deposit','withdraw'].includes(args.kind)||!['demo','extra'].includes(args.bank)||!Number.isInteger(args.amount)||args.amount<1||args.amount>100000||!/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(args.request)))return send(false,400)
-   return send(await db(u.uid,action,args))
+  if(['wallet','transfer','subscribe','cancelPlan'].includes(action))return send(false,403)
+  if(action==='create'){
+   if(await db(u.uid,'role')!=='tutor')return send(false,403)
+   if(!Number.isInteger(args.price)||args.price<0||args.price>10000)return send(false,400)
   }
-  if(action==='subscribe'||action==='cancelPlan')return sandbox?send(await db(u.uid,action)):send(false,403)
-  if(action==='create'&&(!Number.isInteger(args.fee)||args.fee<0||args.fee>10000))return send(false,400)
+  if(action==='start'||action==='join')args.fee=0
   if(action==='upload'){
    if(typeof args.name!=='string'||!/^([^\\/\x00-\x1f]{1,100})\.(pdf|pptx|docx|xlsx|png|jpe?g)$/i.test(args.name)||typeof args.data!=='string'||!args.data||args.data.length>2796204||!/^([a-zA-Z0-9+/]+)={0,2}$/.test(args.data)||Buffer.byteLength(args.data,'base64')>2097152)return send(false,400)
   }
@@ -133,11 +140,27 @@ module.exports={user,async handle(req,res,path){
   }
   if(action==='lock'&&typeof args.locked!=='boolean')return send(null,400)
   if(action==='note'&&(typeof args.text!=='string'||args.text.length>60))return send(null,400)
-  if(!['files','download','upload','start','join','lock','depart','note','avatar','state','send','create','reply','read','live','close','logout'].includes(action))return send(null,404)
+  if(!['lessonSummary','demoWallet','deposit','withdraw','payments','payConfirm','files','download','upload','start','join','lock','depart','note','avatar','state','send','create','reply','read','live','close','logout'].includes(action))return send(null,404)
   if(action==='live'&&!/^#watch=[\w-]+\.[\w-]+$/.test(args.link))return send(null,400)
   if(action==='avatar'&&![0,1].includes(args.avatar))return send(null,400)
-  const result=await db(u.uid,action,args)
+  if(action==='lessonSummary'){
+   if(!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(args.room))return send(null,400)
+   const summary=await db(u.uid,action,{room:args.room})
+   return summary?send(summary):send(false,403)
+  }
+  if(action==='demoWallet'||action==='payments')return send(await db(u.uid,action))
+  if(action==='deposit'||action==='withdraw'){
+   const {amount,request,fee}=args
+   if(!Number.isSafeInteger(amount)||amount<1||amount>10000000||!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(request)||!Number.isSafeInteger(fee))return send(false,400)
+   return send(await db(u.uid,action,{amount,request,fee}))
+  }
+  if(action==='payConfirm'){
+   if(!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(args.reference||''))return send(false,400)
+   return send(await db(u.uid,'payConfirm',{reference:args.reference}))
+  }
+  const paymentAction={create:'payCreate',join:'payJoin',close:'payClose'}[action]
+  const result=await db(u.uid,paymentAction||action,args)
   if(action==='logout')set('',0)
   return send(result)
- }catch(e){if(e.message==='42501')return send(false,403);if(e.message==='22023')return send(false,409);console.error('Campus request failed',e.name,e.message.slice(0,60));return send(null,503)}
+ }catch(e){if(e.message==='NW001')return send(false,402);if(e.message==='42501')return send(false,403);if(e.message==='22023')return send(false,409);console.error('Campus request failed',e.name,e.message.slice(0,60));return send(null,503)}
 }}

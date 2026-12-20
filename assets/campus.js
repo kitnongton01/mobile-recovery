@@ -16,6 +16,7 @@ const btn=(a,t,k='',c='')=>'<button type="button" class="'+c+'" data-act="'+a+'"
 async function api(a,data={}){
  const r=await fetch('/api/'+a,{method:'POST',headers:{'X-NU':'1','Content-Type':'application/json'},body:JSON.stringify(data)})
  if(r.status===401)location.replace('/')
+ if(r.status===402)throw Error('ยอดเงินไม่เพียงพอ กรุณาเติมเงิน')
  if(!r.ok)throw Error('ดำเนินการไม่สำเร็จ กรุณาลองอีกครั้ง')
  return r.json()
 }
@@ -36,14 +37,34 @@ function login(register=false){
  if(!register)el('.access').insertAdjacentHTML('beforeend',btn('guest','เข้าเล่นแบบ Guest','','wide'))
  const scene=el(".scene")
  scene.classList.add("greeting")
- scene.insertAdjacentHTML('beforeend', '<div class="ledge"></div><picture><source media="(prefers-reduced-motion: reduce)" srcset="/assets/mali-still.webp"><img class="mali-wave" alt="" fetchpriority="high" src="/assets/mali-intro.webp"></picture>')
- const image=scene.querySelector('.mali-wave')
+ scene.insertAdjacentHTML('beforeend', '<div class="ledge"></div><img class="mali-wave" alt="" fetchpriority="high" src="/assets/mali-poster-hd.webp">')
  if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
-  const loop=new Image()
-  loop.src='/assets/mali-wave.webp'
-  image.decode().then(()=>setTimeout(async()=>{
-   try{await loop.decode(); if(image.isConnected) image.src=loop.src}catch{}
-  },2300)).catch(()=>{image.src=loop.src})
+  const poster=scene.querySelector('.mali-wave')
+  const makeVideo=(src,loop=false)=>{
+   const video=document.createElement('video')
+   video.className='mali-video'
+   video.muted=true;video.playsInline=true;video.preload='auto';video.loop=loop
+   video.setAttribute('aria-hidden','true');video.src=src
+   scene.append(video)
+   return video
+  }
+  const intro=makeVideo('/assets/mali-intro-hd.mp4')
+  const wave=makeVideo('/assets/mali-wave-hd.mp4',true)
+  const fallback=()=>{intro.remove();wave.remove();poster.hidden=false}
+  intro.addEventListener('error',fallback,{once:true})
+  wave.addEventListener('error',fallback,{once:true})
+  const playIntro=()=>intro.play().then(()=>intro.classList.add('playing')).catch(fallback)
+  if(intro.readyState>=2)playIntro()
+  else intro.addEventListener('loadeddata',playIntro,{once:true})
+  intro.addEventListener('ended',()=>{
+   wave.play().then(()=>{wave.classList.add('playing');intro.remove()}).catch(fallback)
+  },{once:true})
+  document.addEventListener('visibilitychange',()=>{
+   const active=wave.classList.contains('playing')?wave:intro
+   if(!active.isConnected)return
+   if(document.hidden)active.pause()
+   else active.play().catch(()=>{})
+  })
  }
 }
 function details(edit=false){
@@ -68,23 +89,6 @@ function details(edit=false){
  options('year',['1','2','3','4','5'],Number(values.year)>=5?'5':values.year)
 }
 
-async function wallet(){
- const {balance,history}=await api('wallet')
- modal('Wallet · กระเป๋าเงิน','<div class="balance">ยอดคงเหลือ<strong>'+balance.toLocaleString()+' เหรียญ</strong>1 เหรียญ = ฿1 · เงินจำลอง</div><div class="actions">'+btn('deposit','เติมเงิน','plus','wide primary')+btn('withdraw','ถอนเงิน','next','wide')+'</div><h3>รายการเติมและถอนล่าสุด</h3>'+history.map(h=>'<p>'+new Date(h.created).toLocaleString('th-TH')+'<br><b>'+(h.kind==='deposit'?'เติม +':'ถอน −')+h.amount+' เหรียญ</b>'+(h.kind==='withdraw'?' · รับ ฿'+(h.amount-h.fee_satang/100).toFixed(2):'')+'</p>').join('')+btn('backProfile','กลับบัญชี','','wide'))
-}
-function transfer(kind){
- const out=kind==='withdraw'
- modal(out?'ถอนเงิน':'เติมเงิน','<form id="transfer"><input type="hidden" name="kind" value="'+kind+'"><input type="hidden" name="request" value="'+crypto.randomUUID()+'"><label>บัญชีธนาคารจำลอง<select name="bank"><option value="demo">Demo Bank •• 1234</option>'+(out?'<option value="extra">Demo Plus •• 5678 (+1%)</option>':'')+'</select></label><label>'+(out?'เหรียญที่ถอน':'จำนวนเงิน (฿)')+'<input name="amount" type="number" min="1" max="100000" required value="100"></label><div class="balance" aria-live="polite" id="quote"></div><button class="primary wide">ยืนยันรายการจำลอง</button></form>'+btn('wallet','กลับกระเป๋าเงิน','','wide'))
- const form=el('#transfer')
- form.oninput=()=>{
-  const n=Number(form.elements.amount.value),extra=form.elements.bank.value==='extra'?1:0
-  el('#quote').innerHTML=!form.checkValidity()?'กรอกจำนวนเต็ม 1–100,000':out?'ค่าถอน 8% · ฿'+(n*.08).toFixed(2)+'<br>ธนาคาร '+extra+'% · ฿'+(n*extra/100).toFixed(2)+'<strong>รับสุทธิ ฿'+(n*(92-extra)/100).toFixed(2)+'</strong>':'ไม่มีค่าธรรมเนียม<strong>รับ '+n+' เหรียญ</strong>'
- }
- form.oninput()
-}
-// The original in-memory demo only returns the expiry date.
-const legacyPlan=p=>sandbox&&p.tutor&&p.renew==null
-const cancelKey=p=>'nu-canceled:'+p.uid+':'+p.until
 function logoutPrompt(){
  if(el('#signout'))return
  const dialog=document.createElement('dialog')
@@ -95,21 +99,96 @@ function logoutPrompt(){
  ui.append(dialog)
  dialog.showModal()
 }
-async function membership(){
- const {user:p}=await api('me')
- const date=v=>v&&Number.isFinite(Date.parse(v))?new Date(v).toLocaleString('th-TH',{dateStyle:'medium',timeStyle:'short'}):'ไม่ระบุ'
- const renew=legacyPlan(p)?!localStorage.getItem(cancelKey(p)):p.renew===true
- const first=new Date(p.until)
- first.setUTCMonth(first.getUTCMonth()-1,1)
- first.setUTCDate(Math.min(new Date(p.until).getUTCDate(),new Date(Date.UTC(first.getUTCFullYear(),first.getUTCMonth()+1,0)).getUTCDate()))
- const purchase=p.first?date(p.first):legacyPlan(p)&&Number.isFinite(+first)?'ประมาณ '+date(first.toISOString()):'ไม่ระบุ'
- const banner='<div class="balance">NU CONNECT · TUTOR<strong>฿129 / เดือน</strong>บัญชีทดลอง · '+p.balance+' เหรียญ</div>'
- if(!p.tutor)return modal('Become a Tutor',banner+'<p>สร้างห้องติว กำหนดค่าเรียน และแชร์เอกสารกับผู้เรียน</p><p>หัก 129 เหรียญวันนี้และต่ออายุทุกเดือนจากกระเป๋าเงินจำลอง ยกเลิกได้ตลอด ไม่มีการเก็บเงินจริง</p>'+btn(p.balance>=129?'subscribe':'wallet',p.balance>=129?'สมัครและต่ออายุอัตโนมัติ · 129 เหรียญ':'เติมเหรียญ','next','wide primary')+btn('backProfile','กลับบัญชี','','wide'))
- modal('สมาชิก Tutor',banner+(fixtures?btn('demoStudent','ทดลอง · กลับเป็น Student','','role-demo'):'')+'<dl><dt>ซื้อครั้งแรก</dt><dd>'+purchase+'</dd><dt>หมดอายุ</dt><dd>'+date(p.until)+'</dd><dt>ชำระครั้งถัดไป</dt><dd>'+(renew?date(p.until):'ยกเลิกแล้ว')+'</dd></dl>'+(renew?btn('cancelPlan','ยกเลิกการสมัครสมาชิก','','wide'):'<p>ใช้สิทธิ์ได้ถึงวันหมดอายุ ไม่มีการหักเหรียญเพิ่ม</p>')+btn('backProfile','กลับบัญชี','','wide primary'))
+function refreshRoleMenu(){
+ if(params.has('room'))return
+ const nav=el('.dock')
+ if(!nav)return
+ const create=nav.querySelector('[data-act=new]')
+ if(user.tutor&&!create){
+  nav.querySelector('[data-act=rooms]')?.insertAdjacentHTML('beforebegin',btn('new','สร้างห้อง','plus','primary'))
+ }else if(!user.tutor)create?.remove()
+ hallMenu(nav)
+}
+const notifiedPayments=new Set()
+const baht=satang=>'฿'+(satang/100).toLocaleString('th-TH',{minimumFractionDigits:2,maximumFractionDigits:2})
+let walletBusy=false
+async function paymentPage(){
+ const [wallet,rows]=await Promise.all([api('demoWallet'),api('payments')])
+ const due=rows.filter(p=>!p.paid)
+ const bill=p=>'<article class="wallet-bill"><strong>'+esc(p.title)+'</strong><span>'+baht(p.price*100)+'</span>'+
+  (p.paid?'':p.price*100>wallet.balance?btn('deposit','เติมเงินเพิ่มอีก '+baht(p.price*100-wallet.balance),'','wide'):btn('payDemo/'+p.reference,'จ่ายจากยอดเงินในแอป','','primary wide'))+'</article>'
+ modal('การชำระเงิน','<div class="wallet-card">ยอดเงินคงเหลือ<strong>'+baht(wallet.balance)+'</strong>เงินจำลอง · ไม่มีการโอนเงินจริง</div>'+
+  '<div class="wallet-buttons">'+btn('deposit','เติมเงิน','plus','primary')+btn('withdraw','ถอนเงิน')+'</div>'+
+  '<p>'+(wallet.tutor?'ถอนเงินในบทบาทติวเตอร์ มีค่าธรรมเนียม 8%':wallet.earnings?'ถอนรายได้จากการติวก่อน โดยหัก 8% เฉพาะส่วนรายได้ติว':'นักเรียนถอนเงินได้โดยไม่มีค่าธรรมเนียม')+'</p>'+
+  '<h3>ค่าเรียนรอชำระ</h3>'+(due.map(bill).join('')||'<p>ไม่มีรายการรอชำระ</p>')+
+  (rows.some(p=>p.paid)?'<h3>ชำระแล้ว</h3>'+rows.filter(p=>p.paid).map(bill).join(''):'')+btn('backProfile','กลับไปบัญชีของฉัน','','wide'))
+}
+async function walletForm(action){
+ const wallet=await api('demoWallet'),withdraw=action==='withdraw',label=withdraw?'ถอนเงิน':'เติมเงิน'
+ modal(label,'<p>ยอดเงินคงเหลือ '+baht(wallet.balance)+'</p><label>จำนวนเงิน (บาท)<input id="wallet-amount" inputmode="decimal" maxlength="9" placeholder="0.00"></label><p id="wallet-summary" aria-live="polite"></p>'+
+  btn('walletSubmit','ยืนยัน'+label+'จำลอง','','primary wide')+btn('payments','กลับไปการชำระเงิน','','wide'))
+ const input=el('#wallet-amount'),submit=el('[data-act=walletSubmit]'),summary=el('#wallet-summary')
+ const request=crypto.randomUUID()
+ input.oninput=()=>{
+  const amount=Math.round(Number(input.value)*100)
+  const fee=withdraw?Math.round((wallet.tutor?amount:Math.min(wallet.earnings,amount))*8/100):0
+  const valid=/^\d+(\.\d{1,2})?$/.test(input.value)&&amount>0&&amount<=10000000
+  submit.disabled=!valid||(withdraw&&amount>wallet.balance)||walletBusy
+  summary.textContent=!valid?'ระบุ 0.01 ถึง 100,000 บาท':withdraw&&amount>wallet.balance?'ยอดเงินไม่เพียงพอ':withdraw?'ค่าธรรมเนียม '+(wallet.tutor||wallet.earnings?'8%':'0%')+' · '+baht(fee)+'  รับสุทธิ '+baht(amount-fee):'ยอดหลังเติม '+baht(wallet.balance+amount)
+  submit.onclick=async e=>{
+   e.stopPropagation()
+   if(walletBusy||submit.disabled)return
+   walletBusy=submit.disabled=true
+   input.disabled=true
+   try{
+    await api(action,{amount,fee,request})
+    if(input.isConnected){await paymentPage();toast(label+'สำเร็จ '+baht(amount-fee))}
+   }catch(err){summary.textContent=err.message+' กรุณากลับไปตรวจสอบยอดเงิน'}
+   finally{walletBusy=false}
+  }
+ }
+ input.oninput()
+ input.focus()
+}
+let summaryRoom,paidStudents
+async function refreshSummary(){
+ const box=el('#lesson-summary')
+ if(!summaryRoom||!box||!box.closest('dialog').open)return
+ try{
+  const {title,price,students,minutes}=await api('lessonSummary',{room:summaryRoom})
+  if(!box.isConnected||!box.closest('dialog').open)return
+  const paid=students.filter(s=>s.paid),pending=students.length-paid.length
+  const money=n=>baht(n*price*100)
+  const row=(label,value)=>'<dt>'+label+'</dt><dd>'+value+'</dd>'
+  const html='<h3>'+esc(title)+'</h3><p>นักเรียน '+students.length+' คน'+(minutes==null?'':' · เปิดห้อง '+minutes+' นาที')+'</p>'+
+   '<div class="wallet-card">ยอดเข้ากระเป๋าจากห้องนี้<strong>'+money(paid.length)+'</strong>'+(price?'หักค่าธรรมเนียม 8% ตอนถอนเท่านั้น':'ห้องเรียนฟรี')+'</div>'+
+   (price?'<dl>'+row('ค่าเรียนต่อคน',money(1))+row('ค่าเรียนทั้งหมด',money(students.length))+row('ชำระแล้ว '+paid.length+' คน',money(paid.length))+row('รอชำระ '+pending+' คน',money(pending))+'</dl>':'')
+  if(box.dataset.count!==String(paid.length)){box.innerHTML=html;box.dataset.count=paid.length}
+  if(paidStudents){
+   const fresh=paid.filter(s=>!paidStudents.has(s.id))
+   if(fresh.length)toast((fresh.length===1?fresh[0].name:fresh.length+' คน')+' ชำระค่าเรียนแล้ว +'+money(fresh.length))
+  }
+  paidStudents=new Set(paid.map(s=>s.id))
+  if(!pending||!price)summaryRoom=null
+  el('#summary-status').textContent=summaryRoom?'อัปเดตทุก 3 วินาที · เงินจำลอง':'สรุปยอดเงินจำลอง'
+ }catch{
+  if(box.isConnected)el('#summary-status').textContent='โหลดสรุปไม่ได้ กำลังลองอีกครั้ง'
+ }
+}
+let lastPaymentCheck=0
+async function checkPayments(){
+ if(Date.now()-lastPaymentCheck<15000)return
+ lastPaymentCheck=Date.now()
+ const rows=await api('payments')
+ const fresh=rows.filter(p=>!p.paid&&!notifiedPayments.has(p.reference))
+ if(fresh.length&&!ui.querySelector('dialog[open]')){
+  await paymentPage()
+  fresh.forEach(p=>notifiedPayments.add(p.reference))
+ }
 }
 async function account(){
  const {user:p}=await api('me')
- modal('บัญชีของฉัน','<div class="identity"><img id="account-face" alt="ตัวละครของฉัน"><div><strong>'+esc(p.profile.display)+'</strong><small>'+ (p.tutor?'Tutor':'Student')+' · '+p.balance+' แต้ม</small></div>'+btn('editProfile','แก้ไข')+'</div><dl>'+Object.entries(fields).map(([k,label])=>'<dt>'+label+'</dt><dd>'+esc(k==='year'&&Number(p.profile[k])>=5?'5–8 ปี':p.profile[k])+'</dd>').join('')+'</dl>'+(sandbox?btn('wallet','Wallet · กระเป๋าเงิน','next','wide'):'')+(p.tutor?btn('membership','รายละเอียดสมาชิก Tutor','next','wide primary'):p.canRestore?btn('demoTutor','ทดลอง · กลับเป็น Tutor','next','wide primary'):'')+btn('change','เลือกตัวละคร','user','wide')+btn('logout','ออกจากระบบ','exit','wide'))
+ modal('บัญชีของฉัน','<div class="identity"><img id="account-face" alt="ตัวละครของฉัน"><div><strong>'+esc(p.profile.display)+'</strong></div>'+btn('editProfile','แก้ไข')+'</div><dl>'+Object.entries(fields).map(([k,label])=>'<dt>'+label+'</dt><dd>'+esc(k==='year'&&Number(p.profile[k])>=5?'5–8 ปี':p.profile[k])+'</dd>').join('')+'</dl><label>บทบาท<select id="account-role"><option value="student" '+(!p.tutor?'selected':'')+'>นักเรียน</option><option value="tutor" '+(p.tutor?'selected':'')+'>ติวเตอร์</option></select></label>'+btn('saveRole','บันทึกบทบาท','','wide primary')+btn('payments','การชำระเงิน','next','wide')+btn('change','เลือกตัวละคร','user','wide')+btn('logout','ออกจากระบบ','exit','wide'))
  const sound=document.createElement('button')
  sound.className='wide'
  sound.type='button'
@@ -121,7 +200,7 @@ async function files(){
  const list=await api('files',{room:current})
  modal('เอกสารประกอบ',list.map(f=>btn('save/'+f.id,esc(f.name)+' · '+esc(f.name.split('.').pop().toUpperCase())+' ↓','','wide')).join('')||'<p>ยังไม่มีเอกสาร</p>')
  if(window.nuHosting)el('#nu-dialog').insertAdjacentHTML('beforeend','<form id="upload"><label>แนบไฟล์ · สูงสุด 8 ไฟล์ ไฟล์ละ 2 MB<input type="file" required name="file" accept=".pdf,.pptx,.docx,.xlsx,.png,.jpg,.jpeg"></label><button class="primary wide">อัปโหลด</button></form>')
- el('#nu-dialog').insertAdjacentHTML('beforeend','<p>เมื่อจบห้อง ระบบจะลบไฟล์และเก็บเฉพาะชื่อไฟล์</p>')
+ el('#nu-dialog').insertAdjacentHTML('beforeend','<p>ระบบจะลบเอกสารเมื่อจบห้อง</p>')
 }
 async function download(file){
  const f=await api('download',{room:current,file})
@@ -162,7 +241,7 @@ function list(){
  el('#results').innerHTML=rooms.map(r=>{
   const deny=!r.joined&&(r.locked||!r.eligible)
   const label=r.joined?'กลับเข้าห้อง':r.locked?'ล็อกแล้ว':!r.eligible?'เฉพาะเพื่อน':r.password?'ใส่รหัสผ่าน':'เข้าห้อง'
-  return '<article><div class="roomMeta">'+icon('room')+'<span>'+Number(r.count)+' คน</span></div><strong>'+esc(r.name)+'</strong><div>ผู้สอน · '+esc(r.tutor)+'</div><small>#'+esc(r.id.slice(0,6))+'</small><div>'+phase(r)+'<br>'+r.fee+' แต้ม'+(r.paid?' · ชำระแล้ว':'')+'</div><div class="limits">'+[r.friends?'เฉพาะเพื่อน':'',r.password?'มีรหัส':'',r.locked?'ล็อก':''].filter(Boolean).join(' · ').replace(/^$/,'สาธารณะ')+'</div><button class="primary" data-act="join/'+esc(r.id)+'" '+(deny?'disabled':'')+'>'+label+'</button></article>'
+  return '<article><div class="roomMeta">'+icon('room')+'<span>'+Number(r.count)+' คน</span></div><strong>'+esc(r.name)+'</strong><div>ผู้สอน · '+esc(r.tutor)+'</div><small>#'+esc(r.id.slice(0,6))+'</small><div>'+phase(r)+'</div><div class="limits">'+[r.friends?'เฉพาะเพื่อน':'',r.password?'มีรหัส':'',r.locked?'ล็อก':''].filter(Boolean).join(' · ').replace(/^$/,'สาธารณะ')+'</div><button class="primary" data-act="join/'+esc(r.id)+'" '+(deny?'disabled':'')+'>'+label+'</button></article>'
  }).join('')||'<p class="empty">'+(q?'ไม่พบห้อง ลองค้นหาด้วยชื่อผู้สอน':'ยังไม่มีห้องเปิดอยู่')+'</p>'
 }
 function rooms(){
@@ -174,10 +253,9 @@ async function enter(id,password){
  if(!r)return rooms()
  if(r.joined)return join(r)
  if(r.password&&password===undefined)return modal('ห้องมีรหัสผ่าน','<form id="unlock"><input type="hidden" name="room" value="'+esc(id)+'"><label>'+esc(r.name)+'<input type="password" name="password" required minlength="4" maxlength="64" autocomplete="off" placeholder="รหัสผ่าน"></label><button class="primary wide">เข้าห้อง</button></form>'+btn('rooms','กลับไปหาห้อง','','wide'))
- const cost=r.paid?'ชำระแล้ว · กลับเข้าฟรี':r.fee+' แต้ม · '+(r.phase==='prepare'?'หักเมื่อเริ่มสอน หากยังอยู่ในห้อง':'หักทันทีเมื่อเข้าห้อง')
- if(!await ask('เข้าห้องเรียน',r.name+' — '+phase(r)+'\n'+cost+'\nยืนยันเข้าห้อง?','เข้าห้อง'))return
- if(await api('join',{room:id,password,phase:r.phase,fee:r.fee}))go('/?room&id='+id)
- else modal('เข้าห้องไม่ได้','<p>ตรวจสอบสถานะห้อง ยอดแต้ม รหัสผ่าน และสิทธิ์อีกครั้ง</p>'+btn('rooms','กลับไปหาห้อง','','wide'))
+ if(!await ask('เข้าห้องเรียน',r.name+' — '+phase(r)+'\nยืนยันเข้าห้อง?','เข้าห้อง'))return
+ if(await api('join',{room:id,password,phase:r.phase,fee:0}))go('/?room&id='+id)
+ else modal('เข้าห้องไม่ได้','<p>ตรวจสอบสถานะห้อง รหัสผ่าน และสิทธิ์อีกครั้ง</p>'+btn('rooms','กลับไปหาห้อง','','wide'))
 }
 function avatar(name,id){
  if(id===user.uid)return '<img id="account-face" class="portrait chat-face" alt="'+esc(name)+'">'
@@ -192,7 +270,7 @@ function inbox(){
  refreshInbox()
 }
 function refreshInbox(){
- const notes=state.notes.filter(n=>n.expires>Date.now())
+ const notes=(state.notes||[]).filter(n=>n.expires>Date.now())
  const mine=notes.find(n=>n.id===user.uid)
  const scroll=el('#notes').scrollLeft
  el('#notes').innerHTML=[mine||{id:user.uid,text:'＋ เพิ่มโน้ต'},...notes.filter(n=>n!==mine)].map(n=>{
@@ -210,7 +288,7 @@ function refreshInbox(){
  api('read').catch(()=>{})
 }
 function note(id){
- const n=state.notes.find(x=>x.id===id&&x.expires>Date.now())
+ const n=(state.notes||[]).find(x=>x.id===id&&x.expires>Date.now())
  const own=id===user.uid
  if(!own&&!n)return inbox()
  const info=n?'<p>หมดอายุ '+new Date(n.expires).toLocaleString('th-TH')+'</p>':''
@@ -235,7 +313,25 @@ function historyRows(){
  if(!feed.children.length)feed.innerHTML='<p class="empty">เริ่มบทสนทนาได้เลย</p>'
  feed.scrollTop=feed.scrollHeight
 }
-const social=friendPanel({api,modal,btn,esc,avatar,thread,online:()=>state.people,compose,dialog:()=>el('#nu-dialog')})
+let previousFriends=new Map(),friendVersion=0
+async function friendApi(action,data){
+ if(action!=='friends')return api(action,data)
+ const version=++friendVersion
+ const links=await api(action,data)
+ if(version!==friendVersion)return links
+ const incoming=links.filter(p=>p.status==='incoming')
+ const badge=el('#friendCount')
+ if(badge)badge.textContent=incoming.length||''
+ const fresh=incoming.filter(p=>previousFriends.get(p.id)!=='incoming')
+ const accepted=links.find(p=>p.status==='friend'&&previousFriends.get(p.id)==='outgoing')
+ previousFriends=new Map(links.map(p=>[p.id,p.status]))
+ if(data.op==='request')toast('ส่งคำขอเป็นเพื่อนแล้ว')
+ else if(data.op==='accept')toast('เพิ่มเพื่อนแล้ว')
+ else if(fresh.length)toast(fresh.length===1?fresh[0].name+' ส่งคำขอเป็นเพื่อนถึงคุณ':'มีคำขอเป็นเพื่อนใหม่ '+fresh.length+' รายการ')
+ else if(accepted)toast(accepted.name+' รับคำขอเป็นเพื่อนแล้ว')
+ return links
+}
+const social=friendPanel({api:friendApi,modal,btn,esc,avatar,thread,online:()=>state.people,compose,dialog:()=>el('#nu-dialog')})
 function compose(inviting,recipient){
  const people=(recipient?[recipient]:state.people).map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+'</option>').join('')
  modal(inviting?'เชิญเข้าห้อง':'เขียนข้อความ',people?'<form id="send"><label>ผู้รับ<select name="to">'+people+'</select></label>'+(inviting?'':'<textarea name="text" required maxlength="500" placeholder="พิมพ์ข้อความ"></textarea>')+'<button class="primary wide">'+(inviting?'ส่งคำเชิญ':'ส่งข้อความ')+'</button></form>':'<p class="empty">ยังไม่มีเพื่อนออนไลน์</p>')
@@ -247,6 +343,7 @@ async function loadState(){
  const next=await api('state',{room:current})
  if(sequence<applied)return false
  applied=sequence
+ next.notes=Array.isArray(next.notes)?next.notes:[]
  state=next
  window.nuPeople=Object.fromEntries(state.people.map(p=>[p.id,p.name]))
  roomsById=new Map(state.rooms.map(room=>[room.id,room]))
@@ -298,9 +395,18 @@ async function game(){
   toast('เชื่อมต่อห้องไม่ได้')
   throw Error('live')
  }
- window.nuExit=async()=>{if(window.nuHosting&&!await ask('จบห้องเรียน?','ผู้เรียนจะออกจากห้อง และไฟล์ที่แนบไว้จะถูกลบ','จบห้อง'))return;if(current)await api(window.nuHosting?'close':'depart',{room:current});go('/?hall')}
+ let exiting=false
+ window.nuExit=async()=>{
+  if(exiting)return
+  if(window.nuHosting&&!await ask('จบห้องเรียน?','ผู้เรียนจะออกจากห้อง และไฟล์ที่แนบไว้จะถูกลบ','จบห้อง'))return
+  exiting=true
+  try{
+   if(current)await api(window.nuHosting?'close':'depart',{room:current})
+   go(window.nuHosting?'/?hall&summary='+encodeURIComponent(current):'/?hall')
+  }catch(err){exiting=false;throw err}
+ }
  if(r&&!window.nuHosting&&location.hash!==r.link)history.replaceState(null,'',location.pathname+location.search+r.link)
- ui.innerHTML='<div class="dock">'+(params.has('room')?btn('home',window.nuHosting?'จบห้อง':'ออก','exit')+btn('files',window.nuHosting?'แนบไฟล์':'เอกสาร')+(window.nuHosting&&r.phase==='prepare'?btn('start','เริ่มสอน','','primary'):'')+'<span id="phase">'+phase(r)+'</span>':(user.tutor?btn('new','สร้างห้อง','plus','primary'):'')+btn('rooms','หาห้อง','room'))+(window.nuHosting?btn('invite','เชิญเพื่อน','plus')+btn('lock','ล็อกห้อง'):'')+btn('friends','เพื่อน','user')+btn('messages','ข้อความ<b id="unread"></b>','mail')+btn('profile','บัญชี','user')+'</div><dialog id="nu-dialog"></dialog><dialog id="nu-invite"></dialog>'
+ ui.innerHTML='<div class="dock">'+(params.has('room')?btn('home',window.nuHosting?'จบห้อง':'ออก','exit')+btn('files',window.nuHosting?'แนบไฟล์':'เอกสาร')+(window.nuHosting&&r.phase==='prepare'?btn('start','เริ่มสอน','','primary'):'')+'<span id="phase">'+phase(r)+'</span>':(user.tutor?btn('new','สร้างห้อง','plus','primary'):'')+btn('rooms','หาห้อง','room')+btn('payments','ชำระเงิน','next'))+(window.nuHosting?btn('invite','เชิญเพื่อน','plus')+btn('lock','ล็อกห้อง'):'')+btn('friends','เพื่อน<b id="friendCount"></b>','user')+btn('messages','ข้อความ<b id="unread"></b>','mail')+btn('profile','บัญชี','user')+'</div><dialog id="nu-dialog"></dialog><dialog id="nu-invite"></dialog>'
  if(current)roomControls(el('.dock'))
  else if(!params.has('room'))hallMenu(el('.dock'))
  el('#nu-dialog').oncancel=()=>panel=''
@@ -319,13 +425,21 @@ async function game(){
  let busy=false
  const poll=async()=>{if(busy)return;busy=true;try{
   await update()
+  friendApi('friends',{op:'list'}).catch(()=>{})
+  await checkPayments().catch(()=>{})
+  await refreshSummary()
   if(current){
    const live=roomsById.get(current)
-   if(!live?.joined)return location.replace('/?hall')
+   if(!exiting&&!live?.joined)return location.replace('/?hall')
    if(!window.nuHosting&&live.link&&location.hash!==live.link){history.replaceState(null,'',location.search+live.link);location.reload()}
   }
  }catch{toast('กำลังเชื่อมต่ออีกครั้ง')}finally{busy=false}}
  if(params.has('find')){rooms();el('#query').value=params.get('find').slice(0,6);list()}
+ if(!current&&params.has('summary')){
+  summaryRoom=params.get('summary')
+  history.replaceState(null,'','/?hall')
+  modal('สรุปรายได้การสอน','<div id="lesson-summary">กำลังตรวจสอบยอดเงิน…</div><p id="summary-status" role="status"></p>'+btn('payments','ดูกระเป๋าเงิน','next','primary wide')+btn('close','กลับห้องโถง','','wide'))
+ }
  poll();setInterval(poll,3000)
 }
 ui.onsubmit=async e=>{
@@ -337,20 +451,23 @@ ui.onsubmit=async e=>{
   return location.reload()
  }
  if(form.id==='details'){await api('profile',data);if(!user.profile)return location.reload();user.profile=data;window.nuName=user.name=data.display;return await account()}
- if(form.id==='transfer'){
-  if(form.dataset.busy)return
-  form.dataset.busy='1'
-  try{
-   if(!await api('transfer',{...data,amount:Number(data.amount)}))return toast('ยอดเงินไม่เพียงพอ')
-   await wallet()
-  }finally{delete form.dataset.busy}
-  return
- }
- if(form.id==='upload')return await upload(data.file)
+ if(form.id==='upload'){const b=form.querySelector('button');if(b.disabled)return;b.disabled=true;b.textContent='กำลังอัปโหลด…';try{await upload(data.file)}finally{b.disabled=false;b.textContent='อัปโหลด'}return}
  if(form.id==='unlock')return await enter(data.room,data.password)
   if(form.id==='note'){
-   if(!data.text.trim())return
-   await api('note',{text:data.text.trim()});await update();if(form.isConnected)inbox();return
+   const text=data.text.trim()
+   if(!text||form.dataset.busy)return
+   form.dataset.busy='1'
+   const submit=form.querySelector('button');submit.disabled=true
+   try{
+    if(!await api('note',{text}))throw Error('บันทึกโน้ตไม่สำเร็จ')
+    await update()
+    if(form.isConnected){
+     inbox()
+     if(!state.notes?.some(n=>n.id===user.uid&&n.text===text))throw Error('ยังโหลดโน้ตไม่สำเร็จ กรุณาเปิดกล่องข้อความอีกครั้ง')
+     toast('แชร์โน้ตแล้ว')
+    }
+   }finally{delete form.dataset.busy;submit.disabled=false}
+   return
   }
   if(form.id==='replyChat'){
    const id=chatting
@@ -363,7 +480,7 @@ ui.onsubmit=async e=>{
    }finally{delete form.dataset.busy}
    return
   }
-  if(form.id==='create'&&user.tutor)return join(await api('create',{...data,fee:Number(data.fee)}))
+  if(form.id==='create'&&user.tutor)return join(await api('create',{...data,price:Number(data.price)}))
   await api('send',{...data,room:panel==='เชิญเข้าห้อง'?current:null});close();toast('ส่งเรียบร้อยแล้ว');await update()
  }catch(err){toast(err.message)}
 }
@@ -380,29 +497,26 @@ ui.onclick=async e=>{
  }
  if(a==='login'||a==='register')return login(a==='register')
  if(a==='editProfile')return details(true)
- if(a==='wallet')return await wallet()
- if(a==='deposit'||a==='withdraw')return transfer(a)
- if(a==='files')return await files()
- if(a.startsWith('save/'))return await download(a.slice(5))
- if(fixtures&&['demoStudent','demoTutor'].includes(a)){
-  if(await api(a))location.reload()
-  else toast('กรุณาจบห้องของคุณก่อนเปลี่ยนบทบาท')
+ if(a==='payments')return await paymentPage()
+ if(a==='deposit'||a==='withdraw')return await walletForm(a)
+ if(a.startsWith('payDemo/')){
+  if(walletBusy)return
+  const bill=e.target.closest('article')
+  if(!await ask('ยืนยันชำระค่าเรียน',bill.querySelector('strong').textContent+' · '+bill.querySelector('span').textContent+' จากยอดเงินจำลองในแอป','ชำระเงิน'))return
+  walletBusy=true
+  try{
+   await api('payConfirm',{reference:a.slice(8)})
+   await paymentPage()
+   toast('ชำระค่าเรียนแล้ว')
+  }finally{walletBusy=false}
   return
  }
- if(a==='upgrade'||a==='membership')return await membership()
- if(a==='cancelPlan')return modal('ยกเลิกการสมัครสมาชิก','<p>ยังใช้สิทธิ์ Tutor ได้จนถึงวันหมดอายุ หลังจากนั้นจะไม่มีการหักเหรียญอีก</p>'+btn('stopRenew','ยืนยันยกเลิก','','wide primary')+btn('membership','กลับ','','wide'))
- if(a==='stopRenew'){
-  const {user:p}=await api('me')
-  if(legacyPlan(p))localStorage.setItem(cancelKey(p),'1')
-  else await api('cancelPlan')
-  return await membership()
+ if(a==='saveRole'){
+  const role=el('#account-role').value
+  if(await api('setRole',{role})){user.tutor=role==='tutor';user.role=role;refreshRoleMenu();await account();toast('บันทึกบทบาทแล้ว')}
+  return
  }
- if(a==='subscribe'){
-  const ok=await api('subscribe')
-  if(ok)location.reload()
-  else toast('ตรวจสอบยอดเหรียญและสถานะสมาชิก')
- }
- if(a==='start'&&await ask('เริ่มสอน?','ระบบจะพัก Timecoin ของผู้เรียน และจ่ายผู้สอน 90% เมื่อจบห้อง','เริ่มสอน')){
+ if(a==='start'&&await ask('เริ่มสอน?','ยืนยันเริ่มการเรียนในห้องนี้','เริ่มสอน')){
   await api('start',{room:current});await update()
  }
  if(a==='logout')return logoutPrompt()
@@ -426,6 +540,8 @@ ui.onclick=async e=>{
   await api('avatar',{avatar:selected})
   const dest=sessionStorage.getItem('destination');sessionStorage.removeItem('destination');go(dest||'/?hall')
  }
+ if(a==='files')return await files()
+ if(a.startsWith('save/'))return await download(a.slice(5))
  if(a==='home')await window.nuExit()
  if(a==='close')close()
 
@@ -441,7 +557,7 @@ ui.onclick=async e=>{
   if(room&&await api('lock',{room:current,locked:!room.locked})){await update();toast(room.locked?'เปิดรับผู้เรียนแล้ว':'ล็อกห้องแล้ว ผู้เรียนเดิมยังอยู่ได้')}
  }
  if(a==='write'||a==='invite'){await update();compose(a==='invite')}
- if(a==='new'&&user.tutor)modal('สร้างห้องติว','<form id="create"><label>รูปแบบการเรียน<select name="format"><option value="group">เรียนกลุ่ม</option><option value="quick">Quick Help · 15 นาที</option><option value="solo">เรียนเดี่ยว</option></select></label><label>ชื่อห้อง<input name="name" required maxlength="60" placeholder="เช่น ฟิสิกส์พื้นฐาน"></label><label>ค่าเรียนต่อคน (Timecoin)<input type="number" min="0" max="10000" required name="fee" value="60"></label><label class="friendsOnly"><input type="checkbox" name="friends" value="true"> เฉพาะเพื่อนของฉัน</label><label>รหัสผ่าน (ไม่บังคับ)<input name="password" type="password" minlength="4" maxlength="64" autocomplete="new-password" placeholder="อย่างน้อย 4 ตัวอักษร"></label><button class="primary wide">เปิดห้อง</button></form>')
+ if(a==='new'&&user.tutor)modal('สร้างห้องติว','<form id="create"><label>ชื่อห้อง<input name="name" required maxlength="60" placeholder="เช่น ฟิสิกส์พื้นฐาน"></label><label>ค่าเรียนจำลอง (บาท)<input type="number" name="price" min="0" max="10000" step="1" value="100" required></label><label class="friendsOnly"><input type="checkbox" name="friends" value="true"> เฉพาะเพื่อนของฉัน</label><label>รหัสผ่าน (ไม่บังคับ)<input name="password" type="password" minlength="4" maxlength="64" autocomplete="new-password" placeholder="อย่างน้อย 4 ตัวอักษร"></label><button class="primary wide">เปิดห้อง</button></form>')
  if(a.startsWith('join/'))await enter(a.slice(5))
  if(a==='accepted'||a==='declined'){
   const m=invite,pop=el('#nu-invite')

@@ -57,3 +57,10 @@ main .travel,main .hall-link,main .perf,main .compare{display:none!important}
 .player-tags span,.player-tags button{position:absolute;left:0;top:0;width:max-content;height:auto;transition:none;transform:translate(-50%,-100%);background:#18365ee8;color:white;border:1px solid #ffffffa8;padding:3px 9px;border-radius:12px;font:600 12px system-ui;white-space:nowrap;box-shadow:0 2px 7px #19375b44}
 .player-tags button{pointer-events:auto;cursor:pointer}
 body:has(.wardrobe-panel) .player-tags{display:none}
+
+#campus .wallet-card{padding:20px;border-radius:20px;color:white;background:linear-gradient(120deg,#183d98,#1766df);font-size:14px}
+#campus .wallet-card strong{display:block;font-size:clamp(24px,6vw,34px);line-height:1.6;overflow-wrap:anywhere;color:white}
+#campus .wallet-buttons,#campus .wallet-bill{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0}
+#campus .wallet-bill{grid-template-columns:minmax(0,1fr) auto;padding:14px;background:white;border:1px solid #dbe7fa;border-radius:16px;overflow-wrap:anywhere}
+#campus .wallet-bill button{grid-column:1/-1;margin:0}
+#campus [data-act=walletSubmit]:disabled{opacity:.5;cursor:default}
