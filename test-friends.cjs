@@ -67,6 +67,8 @@ async function run(){
  await api(a,'upload',{room,name:'demo.pdf',data:'YQ=='})
  assert.equal((await api(b,'files',{room})).length,1)
  await assert.rejects(api(c,'files',{room}),{code:'42501'})
+ const presence=(uid,zone)=>db.query("select public.nu_motion($1,'motion',$2)",[uid,{zone,tab:randomUUID(),pose:[0,0,0,0,0,0,0,0,0,0,0]}])
+ await presence(b,room)
  await api(a,'start',{room})
  await api(a,'start',{room})
  assert.equal((await api(b,'account')).balance,450)
@@ -84,7 +86,13 @@ async function run(){
  assert.deepEqual((await db.query('select * from nu_campus.file_log')).rows,[{filename:'demo.pdf'}])
  await db.exec('set role anon')
  const late=(await api(a,'create',{name:'late',fee:60})).id
+ for(const uid of [b,c])assert.equal(await api(uid,'join',{room:late,phase:'prepare',fee:60}),true)
+ await presence(c,'hall')
+ await presence(b,late)
+ await db.exec("reset role;update nu_campus.presence set touched=now()-interval '13 seconds' where zone='"+late+"';set role anon")
  await api(a,'start',{room:late})
+ const staleCharged=(await api(b,'account')).balance!==450 || (await api(c,'account')).balance!==500
+ const staleAdmitted=(await api(c,'state',{room:late})).rooms[0].joined
  assert.equal(await api(c,'join',{room:late,phase:'prepare',fee:60}),false)
  assert.equal(await api(c,'join',{room:late,phase:'ongoing',fee:1}),false)
  for(let n=0;n<2;n++)assert.equal(await api(c,'join',{room:late,phase:'ongoing',fee:60}),true)
@@ -97,6 +105,30 @@ async function run(){
  assert.equal(wallet.balance,340)
  assert.equal(wallet.history[0].fee_satang,800)
  await api(a,'close',{room:late})
+ // Another student's poll can arrive before the host's own renewal poll.
+ const expire=async(renew,balance)=>{
+  await db.exec('reset role')
+  await db.query("update nu_campus.accounts set paid_until=now()-interval '1 second',renew=$2,balance=$3 where uid=$1",[a,renew,balance])
+  await db.exec('set role anon')
+ }
+ const renewal=(await api(a,'create',{name:'renewal',fee:10})).id
+ await api(a,'upload',{room:renewal,name:'keep.pdf',data:'YQ=='})
+ await expire(true,300)
+ const stillOpen=(await api(c,'state')).rooms.some(r=>r.id===renewal)
+ assert.deepEqual({staleCharged,staleAdmitted,stillOpen},{staleCharged:false,staleAdmitted:false,stillOpen:true})
+ assert.equal((await api(a,'account')).balance,171)
+ assert.equal((await api(a,'files',{room:renewal}))[0].name,'keep.pdf')
+ await expire(false,300)
+ assert.equal((await api(c,'state')).rooms.length,0)
+ assert.equal((await api(a,'account')).balance,300)
+ await api(a,'subscribe')
+ await api(a,'create',{name:'insufficient',fee:10})
+ await expire(true,128)
+ await api(c,'cleanup')
+ assert.equal((await api(c,'state')).rooms.length,0)
+ const inactive=await api(a,'account')
+ assert.equal(inactive.balance,128)
+ assert.equal(inactive.renew,false)
  assert.deepEqual(await query(a,'remove',b),[])
   assert.deepEqual(await query(b),[])
   await query(a,'request',b)

@@ -84,15 +84,32 @@ export function roomChat({room,api,host,uid}){
   try{await sync('hand')}catch{bubble('ยกมือไม่ได้','ลองอีกครั้ง',true)}
   setTimeout(()=>hand.disabled=false,5000)
  }
- let stopped=false
+ // The 3D scene mounts the board asynchronously. Its dialog state is independent of feed latency.
+ const observer=new MutationObserver(placeChat)
+ let board
+ function placeChat(){
+  if(!board){
+   board=document.getElementById('boardView')
+   if(!board)return
+   observer.disconnect()
+   observer.observe(board,{attributes:true,attributeFilter:['open']})
+  }
+  const target=board.open?board:document.body
+  if(panel.parentNode!==target)target.append(panel)
+ }
+ observer.observe(document.body,{childList:true})
+ placeChat()
+ let stopped=false,timer
  async function poll(){
   if(stopped)return
-  const board=document.querySelector('#boardView[open]')
-  const target=board||document.body
-  if(panel.parentNode!==target)target.append(panel)
   try{await sync()}catch{}
-  if(!stopped)setTimeout(poll,900)
+  if(!stopped)timer=setTimeout(poll,900)
  }
- window.addEventListener('pagehide',()=>{stopped=true;audio?.close()},{once:true})
+ window.addEventListener('pagehide',()=>{
+  stopped=true
+  clearTimeout(timer)
+  observer.disconnect()
+  audio?.close()
+ },{once:true})
  poll()
 }

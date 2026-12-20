@@ -123,7 +123,7 @@ export function broadcast(b,root,id,move,outfit,V){
 addEventListener('pagehide',()=>{leaving=true;if(started)send('leave').catch(()=>{})})
 addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
 
-let layer,labels=new Map()
+let layer,labels=new Map(),tagPoint
 export function tag(key,name,root,camera,V){
  if(!root||!camera)return
  if(!layer){layer=document.createElement('div');layer.className='player-tags';document.body.append(layer)}
@@ -131,8 +131,9 @@ export function tag(key,name,root,camera,V){
  if(!label){label=document.createElement(key==='self'?'span':'button');if(key!=='self')label.onclick=()=>{const p=peers.get(key);if(p)window.nuPlayerMenu?.(key,window.nuPeople?.[key]||p.name)};layer.append(label);labels.set(key,label)}
  name=key==="self"?name:(window.nuPeople?.[key]||name)
  if(label.textContent!==name)label.textContent=name
- const p=new V(root.position.x,root.position.y+2.95,root.position.z).project(camera)
- label.style.display=p.z>1||Math.abs(p.x)>1||Math.abs(p.y)>1?'none':''
+ const p=(tagPoint??=new V()).set(root.position.x,root.position.y+2.95,root.position.z).project(camera)
+ const display=p.z>1||Math.abs(p.x)>1||Math.abs(p.y)>1?'none':''
+ if(label.style.display!==display)label.style.display=display
  const x=Math.round((p.x+1)*innerWidth/2),y=Math.round((1-p.y)*innerHeight/2)
  if(label._x!==x||label._y!==y){label.style.transform='translate3d('+x+'px,'+y+'px,0) translate(-50%,-100%)';label._x=x;label._y=y}
 }

@@ -166,11 +166,11 @@ function list(){
  }).join('')||'<p class="empty">'+(q?'ไม่พบห้อง ลองค้นหาด้วยชื่อผู้สอน':'ยังไม่มีห้องเปิดอยู่')+'</p>'
 }
 function rooms(){
- modal('หาห้อง','<input id="query" placeholder="ชื่อห้อง ผู้สอน หรือรหัสห้อง" aria-label="ค้นหาห้อง"><div id="results"></div>'+(true?btn('new','สร้างห้องติว','plus','primary wide'):''))
+ modal('หาห้อง','<input id="query" placeholder="ชื่อห้อง ผู้สอน หรือรหัสห้อง" aria-label="ค้นหาห้อง"><div id="results"></div>'+(user.tutor?btn('new','สร้างห้องติว','plus','primary wide'):''))
  list();el('#query').oninput=list
 }
 async function enter(id,password){
- const r=state.rooms.find(x=>x.id===id)
+ const r=roomsById.get(id)
  if(!r)return rooms()
  if(r.joined)return join(r)
  if(r.password&&password===undefined)return modal('ห้องมีรหัสผ่าน','<form id="unlock"><input type="hidden" name="room" value="'+esc(id)+'"><label>'+esc(r.name)+'<input type="password" name="password" required minlength="4" maxlength="64" autocomplete="off" placeholder="รหัสผ่าน"></label><button class="primary wide">เข้าห้อง</button></form>'+btn('rooms','กลับไปหาห้อง','','wide'))
@@ -240,36 +240,47 @@ function compose(inviting,recipient){
  const people=(recipient?[recipient]:state.people).map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+'</option>').join('')
  modal(inviting?'เชิญเข้าห้อง':'เขียนข้อความ',people?'<form id="send"><label>ผู้รับ<select name="to">'+people+'</select></label>'+(inviting?'':'<textarea name="text" required maxlength="500" placeholder="พิมพ์ข้อความ"></textarea>')+'<button class="primary wide">'+(inviting?'ส่งคำเชิญ':'ส่งข้อความ')+'</button></form>':'<p class="empty">ยังไม่มีเพื่อนออนไลน์</p>')
 }
+let roomsById=new Map()
+let requested=0,applied=0
+async function loadState(){
+ const sequence=++requested
+ const next=await api('state',{room:current})
+ if(sequence<applied)return false
+ applied=sequence
+ state=next
+ window.nuPeople=Object.fromEntries(state.people.map(p=>[p.id,p.name]))
+ roomsById=new Map(state.rooms.map(room=>[room.id,room]))
+ return true
+}
 async function update(){
  const prev=state
- state=await api('state',{room:current})
- window.nuPeople=Object.fromEntries(state.people.map(p=>[p.id,p.name]))
+ if(!await loadState())return
  const lock=el('[data-act=lock]')
- const active=state.rooms.find(x=>x.id===current)
+ const active=roomsById.get(current)
  if(active&&el('#phase'))el('#phase').textContent=phase(active)
  if(active?.phase==='ongoing'){
   el('[data-act=start]')?.remove()
   window.nuStarted?.()
  }
- if(lock)lock.textContent=state.rooms.find(r=>r.id===current)?.locked?'ปลดล็อก':'ล็อกห้อง'
- const unread=state.messages.filter(m=>m.to===user.uid&&!m.read&&(!m.room||state.rooms.some(r=>r.id===m.room)))
+ if(lock)lock.textContent=roomsById.get(current)?.locked?'ปลดล็อก':'ล็อกห้อง'
+ const unread=state.messages.filter(m=>m.to===user.uid&&!m.read&&(!m.room||roomsById.has(m.room)))
  el('#unread').textContent=unread.length||''
  if(panel==='หาห้อง'&&JSON.stringify(prev.rooms)!==JSON.stringify(state.rooms))list()
- const changed=JSON.stringify(prev.messages)!==JSON.stringify(state.messages)
+ const changed=(panel==='กล่องข้อความ'||panel==='แชตส่วนตัว')&&JSON.stringify(prev.messages)!==JSON.stringify(state.messages)
  if(panel==='กล่องข้อความ'&&(changed||JSON.stringify(prev.faces)!==JSON.stringify(state.faces)||JSON.stringify(prev.notes)!==JSON.stringify(state.notes)))refreshInbox()
  if(panel==='แชตส่วนตัว'&&changed)historyRows()
  if(el('[data-expiry]')&&!state.notes.some(n=>String(n.expires)===el('[data-expiry]').dataset.expiry))inbox()
- invite=unread.find(m=>m.status==='pending'&&state.rooms.some(r=>r.id===m.room))
+ invite=unread.find(m=>m.status==='pending'&&roomsById.has(m.room))
  const pop=el('#nu-invite')
- if(invite&&!pop.open){
+ if(invite&&(!pop.open||pop.dataset.invite!==String(invite.id))){
+  pop.dataset.invite=String(invite.id)
   pop.innerHTML='<small>คำเชิญจากติวเตอร์</small><h2>'+esc(invite.sender)+' เชิญคุณเข้าห้อง</h2><p>'+esc(invite.text)+'</p><div class="actions">'+btn('declined','ยกเลิก')+btn('accepted','ยืนยัน','next','primary')+'</div>'
-  pop.showModal()
+  if(!pop.open)pop.showModal()
  }else if(!invite&&pop.open)pop.close()
 }
 async function game(){
- state=await api('state',{room:current})
- window.nuPeople=Object.fromEntries(state.people.map(p=>[p.id,p.name]))
- const r=state.rooms.find(r=>r.id===current)
+ await loadState()
+ const r=roomsById.get(current)
  if(params.has('room')&&!current)return location.replace('/?hall')
  if(current&&!r?.joined)return location.replace('/?hall&find='+encodeURIComponent(current))
  window.nuName=user.name
@@ -289,7 +300,7 @@ async function game(){
  }
  window.nuExit=async()=>{if(window.nuHosting&&!await ask('จบห้องเรียน?','ผู้เรียนจะออกจากห้อง และไฟล์ที่แนบไว้จะถูกลบ','จบห้อง'))return;if(current)await api(window.nuHosting?'close':'depart',{room:current});go('/?hall')}
  if(r&&!window.nuHosting&&location.hash!==r.link)history.replaceState(null,'',location.pathname+location.search+r.link)
- ui.innerHTML='<div class="dock">'+(params.has('room')?btn('home',window.nuHosting?'จบห้อง':'ออก','exit')+btn('files',window.nuHosting?'แนบไฟล์':'เอกสาร')+(window.nuHosting&&r.phase==='prepare'?btn('start','เริ่มสอน','','primary'):'')+'<span id="phase">'+phase(r)+'</span>':(true?btn('new','สร้างห้อง','plus','primary'):'')+btn('rooms','หาห้อง','room'))+(window.nuHosting?btn('invite','เชิญเพื่อน','plus')+btn('lock','ล็อกห้อง'):'')+btn('friends','เพื่อน','user')+btn('messages','ข้อความ<b id="unread"></b>','mail')+btn('profile','บัญชี','user')+'</div><dialog id="nu-dialog"></dialog><dialog id="nu-invite"></dialog>'
+ ui.innerHTML='<div class="dock">'+(params.has('room')?btn('home',window.nuHosting?'จบห้อง':'ออก','exit')+btn('files',window.nuHosting?'แนบไฟล์':'เอกสาร')+(window.nuHosting&&r.phase==='prepare'?btn('start','เริ่มสอน','','primary'):'')+'<span id="phase">'+phase(r)+'</span>':(user.tutor?btn('new','สร้างห้อง','plus','primary'):'')+btn('rooms','หาห้อง','room'))+(window.nuHosting?btn('invite','เชิญเพื่อน','plus')+btn('lock','ล็อกห้อง'):'')+btn('friends','เพื่อน','user')+btn('messages','ข้อความ<b id="unread"></b>','mail')+btn('profile','บัญชี','user')+'</div><dialog id="nu-dialog"></dialog><dialog id="nu-invite"></dialog>'
  if(current)roomControls(el('.dock'))
  else if(!params.has('room'))hallMenu(el('.dock'))
  el('#nu-dialog').oncancel=()=>panel=''
@@ -309,7 +320,7 @@ async function game(){
  const poll=async()=>{if(busy)return;busy=true;try{
   await update()
   if(current){
-   const live=state.rooms.find(v=>v.id===current)
+   const live=roomsById.get(current)
    if(!live?.joined)return location.replace('/?hall')
    if(!window.nuHosting&&live.link&&location.hash!==live.link){history.replaceState(null,'',location.search+live.link);location.reload()}
   }
@@ -352,7 +363,7 @@ ui.onsubmit=async e=>{
    }finally{delete form.dataset.busy}
    return
   }
-  if(form.id==='create')return join(await api('create',{...data,fee:Number(data.fee)}))
+  if(form.id==='create'&&user.tutor)return join(await api('create',{...data,fee:Number(data.fee)}))
   await api('send',{...data,room:panel==='เชิญเข้าห้อง'?current:null});close();toast('ส่งเรียบร้อยแล้ว');await update()
  }catch(err){toast(err.message)}
 }
@@ -426,14 +437,20 @@ ui.onclick=async e=>{
  if(a.startsWith('thread/'))thread(a.slice(7))
  if(a==='deleteNote'){await api('note',{text:''});await update();if(panel==='โน้ตของคุณ')inbox()}
  if(a==='lock'){
-  const room=state.rooms.find(r=>r.id===current)
+  const room=roomsById.get(current)
   if(room&&await api('lock',{room:current,locked:!room.locked})){await update();toast(room.locked?'เปิดรับผู้เรียนแล้ว':'ล็อกห้องแล้ว ผู้เรียนเดิมยังอยู่ได้')}
  }
  if(a==='write'||a==='invite'){await update();compose(a==='invite')}
- if(a==='new')modal('สร้างห้องติว','<form id="create"><label>รูปแบบการเรียน<select name="format"><option value="group">เรียนกลุ่ม</option><option value="quick">Quick Help · 15 นาที</option><option value="solo">เรียนเดี่ยว</option></select></label><label>ชื่อห้อง<input name="name" required maxlength="60" placeholder="เช่น ฟิสิกส์พื้นฐาน"></label><label>ค่าเรียนต่อคน (Timecoin)<input type="number" min="0" max="10000" required name="fee" value="60"></label><label class="friendsOnly"><input type="checkbox" name="friends" value="true"> เฉพาะเพื่อนของฉัน</label><label>รหัสผ่าน (ไม่บังคับ)<input name="password" type="password" minlength="4" maxlength="64" autocomplete="new-password" placeholder="อย่างน้อย 4 ตัวอักษร"></label><button class="primary wide">เปิดห้อง</button></form>')
+ if(a==='new'&&user.tutor)modal('สร้างห้องติว','<form id="create"><label>รูปแบบการเรียน<select name="format"><option value="group">เรียนกลุ่ม</option><option value="quick">Quick Help · 15 นาที</option><option value="solo">เรียนเดี่ยว</option></select></label><label>ชื่อห้อง<input name="name" required maxlength="60" placeholder="เช่น ฟิสิกส์พื้นฐาน"></label><label>ค่าเรียนต่อคน (Timecoin)<input type="number" min="0" max="10000" required name="fee" value="60"></label><label class="friendsOnly"><input type="checkbox" name="friends" value="true"> เฉพาะเพื่อนของฉัน</label><label>รหัสผ่าน (ไม่บังคับ)<input name="password" type="password" minlength="4" maxlength="64" autocomplete="new-password" placeholder="อย่างน้อย 4 ตัวอักษร"></label><button class="primary wide">เปิดห้อง</button></form>')
  if(a.startsWith('join/'))await enter(a.slice(5))
  if(a==='accepted'||a==='declined'){
-  const m=invite;await api('reply',{id:m.id,status:a});el('#nu-invite').close()
+  const m=invite,pop=el('#nu-invite')
+  if(!m||!pop.open||!pop.contains(e.target)||pop.dataset.invite!==String(m.id)||pop.dataset.busy)return
+  pop.dataset.busy='1'
+  try{
+   await api('reply',{id:m.id,status:a})
+   if(pop.dataset.invite===String(m.id))pop.close()
+  }finally{delete pop.dataset.busy}
   if(a==='accepted')await enter(m.room)
  }
  }catch(err){toast(err.message)}

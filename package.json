@@ -5,7 +5,7 @@
   "scripts": {
     "start": "node server.cjs",
     "dev": "node server.cjs",
-    "test": "node test-auth.cjs && node test-walk.cjs && node test-hall.cjs && node test-voice.cjs && node test-friends.cjs",
+    "test": "node test-auth.cjs && node test-walk.cjs && node test-hall.cjs && node test-voice.cjs && node test-friends.cjs && node test-campus.cjs && node test-chat.cjs && node test-render.cjs",
     "demo": "node demo.cjs"
   },
   "dependencies": {

@@ -271,7 +271,13 @@ function nearest(){
   if(!active)return null
   if(active.positions[active.id].z < -3.08)return null
   const {id,positions,seats}=active,p=positions[id]
-  return seats.filter(s=>!occupied.some(o=>o?.seat===s)).map(seat=>({seat,d:Math.hypot(p.x-seat[0],p.z-seat[1])})).sort((a,b)=>a.d-b.d)[0]
+  let best,d=Infinity
+  for(const seat of seats){
+    if(occupied[0]?.seat===seat||occupied[1]?.seat===seat)continue
+    const distance=Math.hypot(p.x-seat[0],p.z-seat[1])
+    if(distance<d){best=seat;d=distance}
+  }
+  return best&&{seat:best,d}
 }
 function sit(){
   const {id,positions}=active,p=positions[id],o=occupied[id]
@@ -300,16 +306,17 @@ function interact(){
   else if(appAudience)showAppStream(say)
   else openBoard()
 }
+let seatButton,seatPoint
 function refresh(){
   if(!bar||!active)return
   bar.hidden=active.blocked
   const {id,camera,V}=active
   const sitting=occupied[id],near=sitting||nearest()
-  const action=bar.querySelector('.use')
+  const action=seatButton??=bar.querySelector('.use')
   action.hidden=active.blocked||!near||(!sitting&&near.d>2.05)
   if(action.hidden)return
   const [x,z]=near.seat
-  const point=new V(x,1.15,z).project(camera)
+  const point=(seatPoint??=new V()).set(x,1.15,z).project(camera)
   const left=(point.x+1)*innerWidth/2
   const top=(1-point.y)*innerHeight/2
   action.style.left=Math.max(5,Math.min(innerWidth-96,left+(left>innerWidth/2?-102:20)))+'px'
